@@ -122,14 +122,20 @@ module RSpec
 
           alive.each do |worker|
             if ready.include?(worker.events.io)
-              batch = worker.events.read
-              batch ? batch.each { |message| handle(worker, message) if worker.alive? } : worker_exited(worker)
+              read_events(worker)
             elsif worker.exited?
+              # It may have sent its last events after `IO.select` returned.
+              read_events(worker) while worker.alive? && worker.events.readable_now?
               # Processes forked by the worker can keep its end of the pipe
               # open after it exited.
-              worker_exited(worker)
+              worker_exited(worker) if worker.alive?
             end
           end
+        end
+
+        def read_events(worker)
+          batch = worker.events.read
+          batch ? batch.each { |message| handle(worker, message) if worker.alive? } : worker_exited(worker)
         end
 
         def handle(worker, message)
@@ -201,8 +207,21 @@ module RSpec
           group = @units[unit].group
           RuntimeError.new(
             "Parallel worker #{worker.number} (pid #{worker.pid}) exited unexpectedly while running " \
-            "`#{group.metadata[:full_description]}` (#{group.location})."
+            "`#{group.metadata[:full_description]}` (#{group.location}).#{signal_description(worker.termination_signal)}"
           )
+        end
+
+        MACOS = RbConfig::CONFIG["host_os"].include?("darwin")
+        CRASH_SIGNALS = %w[SEGV ABRT BUS ILL TRAP].freeze
+
+        def signal_description(signal)
+          return unless signal
+
+          description = " It was killed by SIG#{signal}."
+          return description unless MACOS && CRASH_SIGNALS.include?(signal)
+
+          "#{description} On macOS, system libraries used before forking can crash in the workers: " \
+            "see \"Crashes on macOS\" in the README of rspec-core-parallel."
         end
 
         def count_failure(message)

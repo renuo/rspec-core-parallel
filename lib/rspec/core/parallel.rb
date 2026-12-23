@@ -124,4 +124,8 @@ module RSpec
   end
 end
 
+# On macOS, system logging initialized before forking crashes in the workers. It
+# reads this setting once, so it has to be set before anything logs.
+ENV["OS_ACTIVITY_MODE"] ||= "disable" if RbConfig::CONFIG["host_os"].include?("darwin")
+
 require_relative "parallel/core_ext"

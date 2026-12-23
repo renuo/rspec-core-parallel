@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 - 2026-12-23
+
+- When a worker dies, the run always reports the example it was running. Its
+  last events could get lost, and the crash was then reported outside of
+  examples.
+- On macOS, the system logging is turned off (`OS_ACTIVITY_MODE=disable`, unless
+  already set), because it can crash forked processes.
+- The error for a worker killed by a signal names the signal, and on macOS
+  points to the new README section about system libraries crashing in forked
+  processes.
+
 ## 0.5.0 - 2026-11-18
 
 - On machines with up to 8 logical CPUs (CI runners, laptops) the default

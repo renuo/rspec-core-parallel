@@ -422,6 +422,50 @@ RSpec.describe "Running specs in parallel worker processes", unless: RSpec::Supp
     expect(normalize_durations(last_cmd_stdout)).to include("4 examples, 1 failure")
   end
 
+  it "reports the example running when its worker dies right after sending its last events" do
+    write_file "spec/exiting_spec.rb", "
+      RSpec.describe 'Exiting group' do
+        it('passes') { sleep 0.1 }
+        it('exits') { exit!(3) }
+      end
+    "
+    write_groups(1, 1)
+    RSpec::Core::Parallel.require_components
+    allow_any_instance_of(RSpec::Core::Parallel::Worker).to receive(:exited?).and_wrap_original do |exited|
+      sleep 0.3
+      exited.call
+    end
+
+    run_command "--parallel 2 --order defined --format documentation spec"
+
+    expect(last_cmd_stdout).to include("Exiting group\n  passes\n  exits (FAILED - 1)\n")
+    expect(normalize_durations(last_cmd_stdout)).to include("3 examples, 1 failure\n")
+  end
+
+  it "names the signal that killed a worker" do
+    write_file "spec/killed_spec.rb", "
+      RSpec.describe('Killed') { it('dies') { Process.kill(:KILL, Process.pid); sleep } }
+    "
+    write_groups(1, 1)
+
+    run_command "--parallel 2 spec"
+
+    expect(last_cmd_stdout).to match(/while running `Killed` \(.*\)\. It was killed by SIGKILL\.$/)
+  end
+
+  it "points to the README when a worker crashes on macOS" do
+    write_file "spec/crashing_spec.rb", "
+      RSpec.describe('Crashing') { it('dies') { trap(:ABRT, 'SYSTEM_DEFAULT'); Process.kill(:ABRT, Process.pid); sleep } }
+    "
+    write_groups(1, 1)
+    RSpec::Core::Parallel.require_components
+    stub_const("RSpec::Core::Parallel::Coordinator::MACOS", true)
+
+    run_command "--parallel 2 spec"
+
+    expect(last_cmd_stdout).to include("It was killed by SIGABRT. On macOS").and include("in the README")
+  end
+
   it "exits with the status given to `exit` by an example, like a sequential run" do
     write_file "spec/exit_spec.rb", "
       RSpec.describe 'Exit' do

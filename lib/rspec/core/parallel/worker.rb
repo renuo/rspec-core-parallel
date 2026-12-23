@@ -53,7 +53,7 @@ module RSpec
         end
 
         def exited?
-          @reaped ||= !Process.waitpid(@pid, Process::WNOHANG).nil?
+          @reaped ||= !reap(Process::WNOHANG).nil?
         rescue SystemCallError
           @reaped = true
         end
@@ -61,13 +61,25 @@ module RSpec
         def wait
           return if @reaped
 
-          Process.waitpid(@pid)
+          reap
           @reaped = true
         rescue SystemCallError
           @reaped = true
         end
 
+        # @return [String, nil] the name of the signal that killed the process.
+        def termination_signal
+          wait
+          Signal.signame(@status.termsig) if @status&.signaled?
+        end
+
         private
+
+        def reap(flags = 0)
+          pid, status = Process.waitpid2(@pid, flags)
+          @status = status if pid
+          pid
+        end
 
         def run(configuration, registry, commands, events)
           # :nocov: - executed in forked processes, covered by integration specs

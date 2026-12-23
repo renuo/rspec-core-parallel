@@ -111,6 +111,37 @@ processes, like the reporter of Coverband. In the workers it runs alongside the 
 randomly, e.g. with `can't add a new key into hash during iteration`. Don't start them in the test environment, e.g.
 with `COVERBAND_DISABLE_AUTO_START=true` for Coverband.
 
+**Crashes on macOS.** Apple's frameworks don't support being used in a forked process once the main process has used
+them. Specs that end up in them, e.g. by rendering text with libvips, can then kill their worker with a segmentation
+fault. Use the library once in the main process, so that it is initialized before the workers are forked:
+
+```ruby
+RSpec.configure do |config|
+  config.before(:run) { Vips::Image.text("x") }
+end
+```
+
+This needs the gem to be required at the top of `spec_helper.rb`: it turns off the system logging of macOS
+(`OS_ACTIVITY_MODE=disable`), which crashes in forked processes too. Linux is not affected.
+
+## When a worker crashes
+
+If a worker process dies, e.g. because of a segmentation fault or because the system ran out of memory, the example it
+was running fails and the error tells what happened:
+
+```
+Parallel worker 2 (pid 4242) exited unexpectedly while running `Invoice` (./spec/models/invoice_spec.rb:3). It was
+killed by SIGSEGV.
+```
+
+The signal is only named when one killed the process. `SIGKILL` on CI often means that the machine ran out of memory:
+try fewer workers. For `SIGSEGV` or `SIGABRT` on a Mac, see "Crashes on macOS" above.
+
+The other workers keep running the rest of the suite, and the run fails. The examples that were still to run in the
+same group (or in the same part of it, if the group was split) are skipped, and are missing from the total in the
+report. If no example was running when the worker died, e.g. in a `before(:context)` hook, the crash is reported as an
+error outside of examples.
+
 ## Code coverage
 
 SimpleCov collects the coverage of the workers without any configuration: the gem turns on SimpleCov's support for
